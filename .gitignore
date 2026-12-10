@@ -3,6 +3,7 @@
 node_modules/
 *.pdf
 *.xml
+*.zip
 .DS_Store
 __pycache__/
 *.pyc

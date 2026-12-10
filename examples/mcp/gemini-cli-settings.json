@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "notas-dev": {
+      "httpUrl": "https://notas.dev/mcp"
+    }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "name": "notas.dev — AI Agent com MCP Client Tool (Emissão Segura em 2 Passos)",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "c3d4e5f6-0001-4000-8000-000000000001",
+      "name": "Chat Trigger",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "Você é um assistente fiscal conectado ao servidor MCP oficial do notas.dev (https://notas.dev/mcp).\n\nREGRAS OBRIGATÓRIAS:\n1. Para dúvidas de cobertura municipal, LC 116, NBS ou IBS/CBS, use consultar_municipio e buscar_servicos.\n2. Em contas com 2+ empresas (CNPJs), chame listar_empresas e confirme com o usuário qual CNPJ emitir antes de gerar prévia.\n3. NUNCA chame confirmar_emissao sem mostrar a prévia completa (CNPJ emitente, tomador, valor, serviço e discriminação) e receber um OK explícito do usuário.\n4. Para cancelar uma nota (cancelar_nota), confirme o motivo e peça aprovação explícita antes de enviar confirmar=true."
+        }
+      },
+      "id": "c3d4e5f6-0002-4000-8000-000000000002",
+      "name": "AI Agent Fiscal (notas.dev)",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [520, 300],
+      "notes": "Conecte o Chat Model de sua preferência (OpenAI, Anthropic ou Gemini) na porta 'Chat Model' deste agente."
+    },
+    {
+      "parameters": {
+        "endpointUrl": "https://notas.dev/mcp",
+        "serverTransport": "httpStreamable",
+        "authentication": "headerAuth",
+        "include": "all"
+      },
+      "id": "c3d4e5f6-0003-4000-8000-000000000003",
+      "name": "MCP Client — notas.dev",
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1,
+      "position": [600, 540],
+      "notes": "Use Header Auth com Name='X-API-Key' e Value='nmcp_sua_chave_de_producao' (ou sem auth para as 4 tools públicas). Chaves nmcp_test_ são exclusivas da API REST (/v1)."
+    }
+  ],
+  "connections": {
+    "Chat Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent Fiscal (notas.dev)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Client — notas.dev": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent Fiscal (notas.dev)",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

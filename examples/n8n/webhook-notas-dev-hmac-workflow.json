@@ -1,0 +1,217 @@
+{
+  "name": "notas.dev — Receber Webhook com Validação HMAC-SHA256 e Baixar DANFSe",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "notas-dev-eventos",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "b2c3d4e5-0001-4000-8000-000000000001",
+      "name": "Webhook notas.dev",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 320],
+      "webhookId": "notas-dev-eventos",
+      "notes": "Mantenha rawBody=true para validar o HMAC sobre os bytes crus recebidos. Cadastre esta URL HTTPS em POST https://notas.dev/v1/webhooks."
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('node:crypto');\n\nconst segredo = $env.NOTAS_DEV_WEBHOOK_SECRET || '';\nconst item = $input.first();\nconst headers = item.json.headers || {};\nconst assinatura = String(headers['x-notas-assinatura'] || '');\nconst evento = String(headers['x-notas-evento'] || '');\nconst entregaId = String(headers['x-notas-entrega'] || '');\n\n// Usa o rawBody quando disponível (obrigatório para integridade do HMAC).\nconst corpoCru = item.binary?.data\n  ? Buffer.from(item.binary.data.data, 'base64').toString('utf8')\n  : (typeof item.json.rawBody === 'string' ? item.json.rawBody : JSON.stringify(item.json.body || {}));\n\nlet valido = false;\nconst m = /^t=(\\d+),v1=([0-9a-f]+)$/.exec(assinatura.trim());\nif (segredo && m) {\n  const [, t, v1] = m;\n  const delta = Math.abs(Date.now() / 1000 - Number(t));\n  if (delta <= 300) {\n    const esperado = crypto.createHmac('sha256', segredo).update(`${t}.${corpoCru}`).digest('hex');\n    if (v1.length === esperado.length) {\n      valido = crypto.timingSafeEqual(Buffer.from(v1, 'utf8'), Buffer.from(esperado, 'utf8'));\n    }\n  }\n}\n\nconst payload = valido ? JSON.parse(corpoCru) : null;\nreturn [{\n  json: {\n    valido,\n    evento,\n    entrega_id: entregaId,\n    nota: payload?.nota || null,\n    documento: payload?.documento || null,\n  }\n}];"
+      },
+      "id": "b2c3d4e5-0002-4000-8000-000000000002",
+      "name": "Validar HMAC-SHA256",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 320],
+      "notes": "Configure a env NOTAS_DEV_WEBHOOK_SECRET com o segredo whsec_... retornado ao criar o webhook."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-hmac-valido",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2c3d4e5-0003-4000-8000-000000000003",
+      "name": "Assinatura Válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "b2c3d4e5-0004-4000-8000-000000000004",
+      "name": "Responder 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 220],
+      "notes": "Responde 200 rapidamente (< 10s) para o notas.dev não enfileirar retry."
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"error\": \"assinatura_invalida\" }",
+        "options": {
+          "responseCode": 401
+        }
+      },
+      "id": "b2c3d4e5-0005-4000-8000-000000000005",
+      "name": "Responder 401 Inválida",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [940, 440]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-autorizada",
+              "leftValue": "={{ $json.evento }}",
+              "rightValue": "nota.autorizada",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2c3d4e5-0006-4000-8000-000000000006",
+      "name": "É nota.autorizada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1180, 220]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://notas.dev/v1/notas/{{ $json.nota.nota_id }}/danfse",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.NOTAS_DEV_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "danfse"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "b2c3d4e5-0007-4000-8000-000000000007",
+      "name": "Baixar DANFSe (PDF)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1440, 160],
+      "notes": "PDF entregue diretamente na propriedade binária 'danfse' (pronto para enviar por e-mail/WhatsApp ou salvar no Google Drive/S3)."
+    }
+  ],
+  "connections": {
+    "Webhook notas.dev": {
+      "main": [
+        [
+          {
+            "node": "Validar HMAC-SHA256",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar HMAC-SHA256": {
+      "main": [
+        [
+          {
+            "node": "Assinatura Válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinatura Válida?": {
+      "main": [
+        [
+          {
+            "node": "Responder 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 401 Inválida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder 200 OK": {
+      "main": [
+        [
+          {
+            "node": "É nota.autorizada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É nota.autorizada?": {
+      "main": [
+        [
+          {
+            "node": "Baixar DANFSe (PDF)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
