@@ -1,0 +1,19 @@
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "notas_dev_api_key",
+      "description": "Chave de API do notas.dev (nmcp_... — deixe vazio ou remova headers para usar OAuth 2.1)",
+      "password": true
+    }
+  ],
+  "servers": {
+    "notas-dev": {
+      "type": "http",
+      "url": "https://notas.dev/mcp",
+      "headers": {
+        "X-API-Key": "${input:notas_dev_api_key}"
+      }
+    }
+  }
+}

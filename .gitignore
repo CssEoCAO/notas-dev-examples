@@ -1,0 +1,8 @@
+.env
+.env.*
+node_modules/
+*.pdf
+*.xml
+.DS_Store
+__pycache__/
+*.pyc

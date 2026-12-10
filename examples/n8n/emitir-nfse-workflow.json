@@ -1,0 +1,206 @@
+{
+  "name": "notas.dev — Emitir NFS-e e baixar DANFSe (PDF)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "emitir-nfse-venda",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Webhook Venda Paga",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "emitir-nfse-venda"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://notas.dev/v1/notas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.NOTAS_DEV_API_KEY }}"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "pedido-{{ $json.body.order_id }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"tomador_doc\": {{ JSON.stringify($json.body.tomador_doc) }},\n  \"tomador_razao\": {{ JSON.stringify($json.body.tomador_razao) }},\n  \"valor\": {{ JSON.stringify($json.body.valor) }},\n  \"discriminacao\": {{ JSON.stringify($json.body.discriminacao) }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Emitir NFS-e (notas.dev)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300],
+      "notes": "Configure a variável de ambiente NOTAS_DEV_API_KEY (comece com nmcp_test_ para testar sem certificado A1). Em contas multi-CNPJ com chave multi-empresa, adicione o header X-Empresa-Id."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-emitida",
+              "leftValue": "={{ $json.nota.status }}",
+              "rightValue": "emitida",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Nota Autorizada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://notas.dev/v1/notas/{{ $json.nota.nota_id }}/danfse",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.NOTAS_DEV_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "danfse"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Baixar DANFSe (PDF)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1000, 220],
+      "notes": "Baixa o PDF diretamente de notas.dev (HTTP 200 sem redirect externo) na propriedade binária 'danfse', pronto para anexar em e-mail ou WhatsApp."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-status",
+              "name": "status",
+              "value": "={{ $json.nota.status }}",
+              "type": "string"
+            },
+            {
+              "id": "field-nota-id",
+              "name": "nota_id",
+              "value": "={{ $json.nota.nota_id }}",
+              "type": "number"
+            },
+            {
+              "id": "field-erro",
+              "name": "erro",
+              "value": "={{ $json.nota.erro }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Registrar Pendente ou Rejeitada",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1000, 400],
+      "notes": "Se status = 'pendente', aguarde o webhook nota.autorizada (/v1/webhooks). Se 'rejeitada', trate o motivo em erro (não houve cobrança)."
+    }
+  ],
+  "connections": {
+    "Webhook Venda Paga": {
+      "main": [
+        [
+          {
+            "node": "Emitir NFS-e (notas.dev)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emitir NFS-e (notas.dev)": {
+      "main": [
+        [
+          {
+            "node": "Nota Autorizada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nota Autorizada?": {
+      "main": [
+        [
+          {
+            "node": "Baixar DANFSe (PDF)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar Pendente ou Rejeitada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {
+    "Webhook Venda Paga": [
+      {
+        "json": {
+          "body": {
+            "order_id": "1042-2026-12",
+            "tomador_doc": "11222333000181",
+            "tomador_razao": "Acme Digital LTDA",
+            "valor": "150.00",
+            "discriminacao": "Consultoria mensal - Pedido #1042"
+          }
+        }
+      }
+    ]
+  }
+}
