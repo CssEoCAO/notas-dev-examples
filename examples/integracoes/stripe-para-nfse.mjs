@@ -172,6 +172,8 @@ function subirServidor() {
 		process.exit(1);
 	}
 
+	const LIMITE_CORPO_BYTES = 1024 * 1024; // 1 MiB
+
 	const server = createServer((req, res) => {
 		if (req.method !== 'POST' || req.url !== '/webhooks/stripe') {
 			res.writeHead(404, { 'Content-Type': 'application/json' });
@@ -179,18 +181,48 @@ function subirServidor() {
 			return;
 		}
 
+		const contentLength = req.headers['content-length'];
+		if (contentLength !== undefined && Number(contentLength) > LIMITE_CORPO_BYTES) {
+			res.writeHead(413, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify({ error: 'payload_too_large' }));
+			req.destroy();
+			return;
+		}
+
 		const chunks = [];
-		req.on('data', (c) => chunks.push(c));
+		let totalBytes = 0;
+		let excedeu = false;
+		req.on('data', (c) => {
+			if (excedeu) return;
+			totalBytes += c.length;
+			if (totalBytes > LIMITE_CORPO_BYTES) {
+				excedeu = true;
+				chunks.length = 0;
+				res.writeHead(413, { 'Content-Type': 'application/json' });
+				res.end(JSON.stringify({ error: 'payload_too_large' }));
+				req.destroy();
+				return;
+			}
+			chunks.push(c);
+		});
 		req.on('end', async () => {
+			if (excedeu || res.writableEnded) return;
 			try {
-				const corpoCru = Buffer.concat(chunks).toString('utf8');
+				const corpoCru = Buffer.concat(chunks, totalBytes).toString('utf8');
 				if (!verificarAssinaturaStripe(STRIPE_SECRET, req.headers['stripe-signature'], corpoCru)) {
 					res.writeHead(401, { 'Content-Type': 'application/json' });
 					res.end(JSON.stringify({ error: 'assinatura_stripe_invalida' }));
 					return;
 				}
 
-				const evento = JSON.parse(corpoCru);
+				let evento;
+				try {
+					evento = JSON.parse(corpoCru);
+				} catch {
+					res.writeHead(400, { 'Content-Type': 'application/json' });
+					res.end(JSON.stringify({ error: 'json_invalido' }));
+					return;
+				}
 				if (evento.type !== 'invoice.paid') {
 					res.writeHead(200, { 'Content-Type': 'application/json' });
 					res.end(JSON.stringify({ ok: true, ignorado: evento.type }));
